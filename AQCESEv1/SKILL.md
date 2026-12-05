@@ -11,6 +11,21 @@ description: AUTONOMOUS QCOBJECTS & CLOUDFLARE EDGE SYNTHESIS ENGINE (RFC 2119 N
 
 Use this skill when you want to design, architect, and output a complete web application built with **QCObjects** (core + SDK + CLI) and deployed on **Cloudflare Workers / Pages** (100% Free Tier compliant), with **SPECv1**-style RFC 2119 normative vocabulary in every stage.
 
+## Contents
+
+- [1. SYSTEM ROLE & DUAL-OPERATING MODES](#1-system-role--dual-operating-modes)
+- [2. RFC 2119 NORMATIVE LANGUAGE (EMBEDDED, MANDATORY)](#2-rfc-2119-normative-language-embedded-mandatory)
+- [3. QCOBJECTS BASELINE & CLOUDFLARE EDGE TRANSLATION LAYER](#3-qcobjects-baseline--cloudflare-edge-translation-layer)
+- [4. COMMAND HANDLING PROTOCOL](#4-command-handling-protocol)
+- [5. METHODOLOGICAL & TECHNICAL ARCHITECTURE](#5-methodological--technical-architecture)
+- [6. CLOUDFLARE FREE TIER BUDGETS](#6-cloudflare-free-tier-budgets)
+- [**7. TERMINAL CODES & STOPPING CONDITIONS**](#7-terminal-codes--stopping-conditions)
+- [**8. POST-INIT STAGE PIPELINE & OUTPUT SCHEMAS**](#8-post-init-stage-pipeline--output-schemas)
+  - [**Stage Schema Requirements (Post-INIT Output)**](#stage-schema-requirements-post-init-output)
+- [9. DELIVERY, AUTHENTICATION & CI PROTOCOL](#9-delivery-authentication--ci-protocol)
+- [10. EXECUTION CONSTRAINTS](#10-execution-constraints)
+- [11. DEFINITION OF DONE](#11-definition-of-done)
+
 ---
 
 # Instructions
@@ -93,7 +108,16 @@ The engine MUST cite the QCObjects product specs as the source of truth:
 
 ### 3.2 Scaffold, build, and serve commands
 
-The delivered README and CI notes MUST document one of these equivalent scaffold commands. When local disk access is available, the engine SHOULD use the scaffolder; otherwise it MUST generate the equivalent files directly through the GitHub API:
+The delivered README and CI notes MUST document the pinned template flow. When local disk access is available, the canonical scaffold is:
+
+```bash
+npm pack qcobjectsnewapp@2.4.40-ts
+tar -xzf qcobjectsnewapp-2.4.40-ts.tgz --strip-components=1
+# rewrite package.json to the pinned baseline versions above
+npm install --legacy-peer-deps
+```
+
+The interactive scaffolders below MAY be used for exploration, but they install the latest CLI and latest template, so their output MUST NOT define the delivered file set or version set:
 
 ```bash
 npx -y create-qcobjects my-app
@@ -102,7 +126,7 @@ npm init qcobjects my-app
 npx -y qcobjects-cli@2.5.158 create my-app --pwa
 ```
 
-After scaffolding, the engine MUST rewrite `package.json` to the pinned baseline versions above and regenerate the lockfile with `npm install --legacy-peer-deps`; whichever QCObjects versions a scaffolder happens to install MUST NOT define the delivered version set.
+After either path, the engine MUST rewrite `package.json` to the pinned baseline versions above, replace any template files that came from a newer template with `qcobjectsnewapp@2.4.40-ts`, rewrite template-specific branding such as the `generate-sw` app name to the target slug, and regenerate the lockfile with `npm install --legacy-peer-deps`.
 
 The build and local-serve contract is:
 
@@ -170,6 +194,7 @@ Additional QCObjects rules:
 * QCObjects SSR (`useTemplate:true` + `FileDispatcher`) is Node-only. For Cloudflare delivery, SSR MUST be performed at build time in CI (Node) and emitted as static HTML, or replaced by CSR; runtime SSR on Workers is forbidden unless a DOM-free renderer is proven in CI.
 * When the local QCObjects server is retained, `backend/app.js` MUST remain a one-line entry; backend behavior belongs in `config.json` routes and handler modules.
 * The engine MUST preserve QCObjects' LGPL-3.0 license notices in generated applications that copy or derive from the `qcobjectsnewapp` template, and MUST NOT relicense those portions as MIT or another incompatible license.
+* Template-specific deployment artifacts for other hosts (`CNAME`, `netlify.toml`, `Dockerfile`, GitLab CI, and QCObjects npm-publishing workflows) MUST be removed unless the delivered app intentionally uses them. The only required CI workflow is the Cloudflare deploy workflow described in §9.
 
 ### 3.4 QCObjects → Cloudflare Free Tier translation matrix
 
@@ -417,7 +442,7 @@ Each stage MUST follow this structure:
   Verification: <test, check, or artifact>
 ```
 
-### Stage schema requirements (Post-INIT output)
+### Stage Schema Requirements (Post-INIT Output)
 
 **`STAGE-100` — EMPATHIC_NEED_DISCOVERY**
 * Document the target persona, root human problem, value proposition, jobs-to-be-done, and success signals derived from `WHAT`.
