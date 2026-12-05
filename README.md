@@ -2,7 +2,7 @@
 
 **AUTONOMOUS QCOBJECTS & CLOUDFLARE EDGE SYNTHESIS ENGINE** — an agent-agnostic skill that
 turns a single sentence (`WHAT <sentence>`) into a complete, production-ready
-[QCObjects](https://github.com/QCObjects) 2.5.x web application deployed on
+[QCObjects](https://github.com/QCObjects) 2.x (latest at generation time) web application deployed on
 [Cloudflare Workers / Pages](https://developers.cloudflare.com), architected strictly for the
 **Cloudflare Free Tier** ($0.00 / month), with **mandatory RFC 2119 normative language** from
 [SPECv1](https://github.com/agentic-framework-skills/SPECv1).
@@ -27,12 +27,15 @@ loaded by any agent that supports system prompts — and ships first-class integ
 
 | Terminal code | Meaning |
 |---|---|
-| `STAGE-999: SUCCESS_DELIVERY` | App fully specified, RFC 2119 compliant, optimized (≤ 10 ms CPU), Free-Tier compliant, delivered to GitHub, and deployed with a green CI run. |
+| `STAGE-999: SUCCESS_DELIVERY` | App fully specified, RFC 2119 compliant, optimized (≤ 10 ms CPU), Free-Tier compliant, pinned to exact resolved versions, delivered to GitHub, and deployed with a green CI run. |
 | `BURNOUT-000: FREE_TIER_OVERFLOW` | The `WHAT` requires resources beyond the Free Tier or an unresolvable QCObjects/Cloudflare incompatibility remains after three Lean pivots. |
 
-Because the skill runs disk-less, it writes the resulting codebase **directly to a GitHub
-repository via the GitHub API**, then opens a CI run that deploys it to Cloudflare Pages/Workers
-and watches the result back to you.
+Burnout reason codes: `QUOTA`, `QCOBJECTS_EDGE_INCOMPATIBLE`, `CI_UNRECOVERABLE`.
+
+Because the skill usually runs without a persistent disk, it writes the resulting codebase
+**directly to a GitHub repository via the GitHub API**, then opens a CI run that deploys it to
+Cloudflare Pages/Workers and watches the result back to you. A temporary working copy is allowed;
+the remote repository remains the source of truth.
 
 ---
 
@@ -51,9 +54,9 @@ D1/KV/R2 storage, and Workers compute. The skill bridges the two:
 | `$ENV()` placeholders | Wrangler `vars` + secrets |
 | `fs` file sinks / SQLite | D1 tables and R2 objects |
 | Node SSR (`FileDispatcher`) | Build-time prerender or CSR — never runtime SSR on Workers |
-| socket.io / WebSocket server | SSE, HTTP polling, or client-only state |
+| socket.io / WebSocket server | Workers `WebSocketPair` for per-connection push, SSE, or HTTP polling; stateful fan-out needs Durable Objects (excluded by policy) |
 
-QCObjects has no native Cloudflare adapter at the pinned baseline, so the skill generates a
+QCObjects has no native Cloudflare adapter at the resolved baseline, so the skill generates a
 dependency-free edge adapter that preserves QCObjects route semantics without importing Node-only
 modules. `config.json` remains the source of truth for local QCObjects development, and the edge
 route manifest is kept in parity by CI.
@@ -66,9 +69,33 @@ route manifest is kept in parity by CI.
 - A free [Cloudflare](https://dash.cloudflare.com/) account, with a
   **`CLOUDFLARE_API_TOKEN`** in your environment that can create/edit Workers & Pages projects
   and manage the declared D1/KV/R2 bindings. `CLOUDFLARE_ACCOUNT_ID` is needed for CI.
-- GitHub access over **SSH** (the skill commits via `gh`); an authenticated `gh` session.
+- Git transport over **SSH** plus an authenticated `gh` session with the `repo` and `workflow`
+  scopes. API writes use HTTPS with the `gh` token; `git clone`/`git push` use SSH.
 - Local/CI Node.js **>= 22** and npm **>= 10** for the QCObjects build chain
   (`npm ci --legacy-peer-deps`, or `npm install --legacy-peer-deps` when generating the lockfile).
+
+---
+
+## Version policy (latest first)
+
+At `INIT`, the skill resolves `@latest` for `qcobjects`, `qcobjects-sdk`, `qcobjects-cli`,
+`qcobjectsnewapp`, and `wrangler`, records the resolved versions and date, and runs `npm test` and
+`npm run build` against that exact set. The delivered `package.json` and `package-lock.json`
+contain exact pins — never `@latest`, `^`, or `~` for those packages.
+
+If the latest release fails the gates, the skill falls back to the newest release that passes,
+records the tested versions and an `ADR`, and never ships a red baseline. At the `v1.1.0` release
+the verified set was `qcobjects@2.7.7`, `qcobjects-sdk@2.7.4`, `qcobjects-cli@2.7.19`,
+`qcobjectsnewapp@2.5.26-ts`, and `wrangler@4.171.0` — evidence, not a pin.
+
+The verified build contract is:
+
+```bash
+rm -rf build public
+npm ci --legacy-peer-deps
+npm test
+npm run build
+```
 
 ---
 
@@ -133,7 +160,7 @@ AUDIT [normative|edge|drift]
 | `STAGE-400` | QCObjects component/tree architecture, Cloudflare target, route map, D1/KV/R2 model, edge adapter, auth, SSR, PWA, security, and ADRs. |
 | `STAGE-500` | Three edge hypotheses (CPU, D1 writes, bundle/PWA) with numeric thresholds, verification methods, and fallbacks. |
 | `STAGE-600` | Execution stress simulation across three traffic scenarios — `PERSEVERE`, `PIVOT`, or `BURNOUT-000`. |
-| `STAGE-700` | Full codebase delivered to GitHub: QCObjects app, Worker adapter, `wrangler.jsonc`, D1 migrations, PWA assets, CI workflow, `TRACEABILITY.md`, and deploy commands. |
+| `STAGE-700` | Full tree, exact deploy commands, and non-truncated key files (QCObjects app, Worker adapter, `wrangler.jsonc`, D1 migrations, PWA assets, CI workflow, `TRACEABILITY.md`); every remaining file is written via the GitHub API. |
 
 ---
 
@@ -162,20 +189,30 @@ Example:
 
 The skill enforces these by design:
 
-- **Workers / Pages Functions**: ≤ 100,000 requests/day; ≤ 10 ms CPU/request; ≤ 128 MB memory;
+- **Workers**: ≤ 100,000 requests/day; ≤ 10 ms CPU/request; ≤ 128 MB memory;
   ≤ 50 subrequests/request.
 - **Static assets**: ≤ 20,000 files; ≤ 25 MiB/file; Pages ≤ 500 builds/month.
 - **D1**: ≤ 500 MB per database; ≤ 5 GB per account; ≤ 5M rows read/day; ≤ 100k rows written/day.
 - **KV**: ≤ 100,000 reads/day; ≤ 1,000 writes/day; ≤ 1 GB; ≤ 25 MiB/value.
 - **R2**: ≤ 10 GB-month; ≤ 1M Class A/month; ≤ 10M Class B/month; free egress.
-- **Cron**: ≤ 5 triggers/account; ≤ 10 ms CPU/invocation.
-- **Forbidden on Free Tier**: Durable Objects, Queues, Vectorize beyond a verified free
-  allocation, paid AI, paid WAF/rate limiting, native WebSocket servers, Node built-ins
-  (`fs`, `http2`, `net`, `tls`, `child_process`, `worker_threads`) in Worker code, and background
-  jobs exceeding 10 ms CPU or 30 s `waitUntil`.
+- **Cron**: ≤ 5 triggers/account; ≤ 10 ms CPU and 15 min wall time/invocation; `waitUntil` ≤ 30 s
+  for HTTP-triggered work.
+- **Rate limiting**: 1 basic IP rule/zone with a 10-second counting period; managed WAF rules and
+  advanced rate limiting are paid.
+- **Excluded by baseline policy** (available on Free, not used here): Durable Objects (100k
+  requests/day, 13k GB-s/day), Queues (10k operations/day), and stateful WebSocket fan-out that
+  would require Durable Objects. Per-connection `WebSocketPair`, SSE, and polling are allowed.
+- **Not Free / paid**: managed WAF rules, advanced rate limiting, paid AI inference, Image
+  Resizing beyond free limits, and any binding that requires a paid plan.
+- **Node built-ins forbidden** in Worker code: `fs`, `http2`, `net`, `tls`, `child_process`,
+  `worker_threads`, and other Node-only modules.
 
 If a feature in your `WHAT` needs paid infrastructure, the skill pivots to an edge/client-side
 alternative during `STAGE-600`, or returns `BURNOUT-000: FREE_TIER_OVERFLOW`.
+
+The skill also hardens the template before delivery: it replaces the permissive CSP, disables
+shell-command/autodiscover switches, removes default credentials, deletes other-host deployment
+artifacts, strips production source maps, and generates a `.gitignore`.
 
 > Cloudflare quotas change. The skill re-verifies current official limits before `STAGE-500` and
 > records the checked date; the table above is the baseline used when documentation is unreachable.
@@ -189,6 +226,7 @@ AQCESEv1/            # skill folder
   SKILL.md           # the system prompt (do not edit unless evolving the skill)
 README.md            # this file (you are here)
 LICENSE              # MIT
+.gitignore           # repository ignore rules
 ```
 
 > The generated apps and per-skill CI are written to a **new repository** for your `WHAT` at
@@ -227,6 +265,8 @@ Developed by **Jean Machuca** — [GitHub @jeanmachuca](https://github.com/jeanm
 
 ## License
 
-The **AQCESEv1 skill itself is MIT-licensed**. Generated applications that copy or derive from
-the `qcobjectsnewapp` template remain subject to that template's **LGPL-3.0** license; preserve
-the QCObjects license notices and choose a compatible license for each `WHAT`.
+The **AQCESEv1 skill itself is MIT-licensed**. Generated applications must preserve the actual
+license of the resolved `qcobjectsnewapp` template. The current `qcobjectsnewapp@latest` is
+**MIT**; older or explicitly pinned templates (for example `2.4.40-ts`) are **LGPL-3.0-or-later**.
+The skill inspects the resolved template's `license` field and `LICENSE` file, preserves the
+upstream notices, and records the result in the generated `README.md`.
