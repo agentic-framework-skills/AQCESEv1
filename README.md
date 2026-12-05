@@ -196,9 +196,9 @@ LICENSE              # MIT
 
 ### Contributing
 
-Develop in a topic branch: `git checkout -b feature/<topic> development` (or `fix/<topic>`,
-`bugfix/<topic>`), then open a pull request into `development`. After review, promote to `main`
-via a release PR and tag on `main`:
+Develop in a topic branch from the default branch: `git checkout -b feature/<topic> main` (or
+`fix/<topic>`, `bugfix/<topic>`), then open a pull request into `main`. After review, merge and
+tag on `main`:
 `git tag -a vMAJOR.MINOR.PATCH -m "…" && git push origin vMAJOR.MINOR.PATCH`. Prefer plain
 `git pull` — **no rebasing**.
 
@@ -227,5 +227,6 @@ Developed by **Jean Machuca** — [GitHub @jeanmachuca](https://github.com/jeanm
 
 ## License
 
-Distributed under the **MIT License** — the apps this skill generates inherit the license you
-choose for each `WHAT`, but the AQCESEv1 skill itself is MIT.
+The **AQCESEv1 skill itself is MIT-licensed**. Generated applications that copy or derive from
+the `qcobjectsnewapp` template remain subject to that template's **LGPL-3.0** license; preserve
+the QCObjects license notices and choose a compatible license for each `WHAT`.

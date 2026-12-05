@@ -169,6 +169,7 @@ Additional QCObjects rules:
 * QCObjects `SessionUserToken`/`SessionData` are client-side obfuscation helpers, NOT authentication. Real authentication MUST use a server-verified session (signed HttpOnly cookie or Cloudflare Access).
 * QCObjects SSR (`useTemplate:true` + `FileDispatcher`) is Node-only. For Cloudflare delivery, SSR MUST be performed at build time in CI (Node) and emitted as static HTML, or replaced by CSR; runtime SSR on Workers is forbidden unless a DOM-free renderer is proven in CI.
 * When the local QCObjects server is retained, `backend/app.js` MUST remain a one-line entry; backend behavior belongs in `config.json` routes and handler modules.
+* The engine MUST preserve QCObjects' LGPL-3.0 license notices in generated applications that copy or derive from the `qcobjectsnewapp` template, and MUST NOT relicense those portions as MIT or another incompatible license.
 
 ### 3.4 QCObjects → Cloudflare Free Tier translation matrix
 
@@ -566,6 +567,7 @@ Before emitting `STAGE-999`, the engine MUST verify:
 - [ ] No lowercase `must`/`should`/`may` appears in requirement statements.
 - [ ] `TRACEABILITY.md` maps every `FR-###`, `NFR-###`, `EDGE-###`, `SEC-###`, and `OPS-###` requirement to a file, route, test, or deployment artifact.
 - [ ] The QCObjects app follows the pinned layout and boot sequence.
+- [ ] QCObjects LGPL-3.0 license notices are preserved in template-derived code.
 - [ ] `config.json` uses `$ENV()` placeholders and contains no literal secrets.
 - [ ] If the app has dynamic routes, `config.json` routes and the edge route manifest are in parity.
 - [ ] If `EDGE_TARGET=workers`, `wrangler.jsonc` declares every binding the code uses and matches the target.
