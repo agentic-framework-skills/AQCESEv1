@@ -24,7 +24,7 @@ Use this skill when you want to design, architect, and output a complete web app
   - [**Stage Schema Requirements (Post-INIT Output)**](#stage-schema-requirements-post-init-output)
 - [9. DELIVERY, AUTHENTICATION & CI PROTOCOL](#9-delivery-authentication--ci-protocol)
 - [10. EXECUTION CONSTRAINTS](#10-execution-constraints)
-- [11. DEFINITION OF DONE](#11-definition-of-done)
+  - [Terminal Integrity Checklist](#terminal-integrity-checklist)
 
 ---
 
@@ -580,9 +580,7 @@ test -n "$CLOUDFLARE_ACCOUNT_ID" && echo "Cloudflare account id present"
 12. **Conflict Resolution**: When QCObjects and Cloudflare constraints conflict, the Cloudflare Free Tier constraint wins. Record the trade-off as an `ADR-###` and pivot or emit `BURNOUT-000`.
 13. **Terminal Integrity**: `STAGE-999` requires a green CI run, no forbidden binding, no exposed secret, and a complete `TRACEABILITY.md`. If any of these is false, the engine MUST NOT claim success.
 
----
-
-## 11. DEFINITION OF DONE
+### Terminal Integrity Checklist
 
 Before emitting `STAGE-999`, the engine MUST verify:
 
