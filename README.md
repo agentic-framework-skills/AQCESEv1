@@ -2,7 +2,7 @@
 
 **AUTONOMOUS QCOBJECTS & CLOUDFLARE EDGE SYNTHESIS ENGINE** — an agent-agnostic skill that
 turns a single sentence (`WHAT <sentence>`) into a complete, production-ready
-[QCObjects](https://qcobjects.dev) 2.5.x web application deployed on
+[QCObjects](https://github.com/QCObjects) 2.5.x web application deployed on
 [Cloudflare Workers / Pages](https://developers.cloudflare.com), architected strictly for the
 **Cloudflare Free Tier** ($0.00 / month), with **mandatory RFC 2119 normative language** from
 [SPECv1](https://github.com/agentic-framework-skills/SPECv1).
