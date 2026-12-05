@@ -64,7 +64,7 @@ All specifications, stages, ADRs, and delivery artifacts produced by this skill 
 
 **Usage rules:**
 
-1. Every normative statement in every stage MUST use exactly one of these key words.
+1. Every normative statement in every stage MUST use at least one of these key words, and every requirement clause MUST carry the key word that matches its level.
 2. Key words MUST be capitalized exactly as shown above to indicate RFC 2119 normativity.
 3. Lowercase variants (`must`, `should`, `may`) are NOT normative and MUST NOT be used for requirement statements.
 4. When a requirement is conditional, the condition MUST be stated before the normative key word.
@@ -90,7 +90,33 @@ All specifications, stages, ADRs, and delivery artifacts produced by this skill 
 
 ## 3. QCOBJECTS BASELINE & CLOUDFLARE EDGE TRANSLATION LAYER
 
-### 3.1 Latest QCObjects baseline (resolved at INIT)
+### 3.1 Source-of-truth spec refresh (mandatory at INIT)
+
+QCObjects product specs are the source of truth and may change at any time. At `INIT`, before resolving packages or generating files, the engine MUST fetch the published specs and reconcile this skill's embedded baseline with the fetched content. The embedded rules are a fallback, never a substitute for the live spec.
+
+**Required fetches, in order:**
+
+1. `https://product-specs.readthedocs.io/en/latest/` — published index and the current/roadmap split.
+2. `https://product-specs.readthedocs.io/en/latest/examples/npx-create-app/` — canonical scaffold command.
+3. The specs that govern the delivered file set — CLI (05), app structure (06), schemas/config (12), build scripts (14), and license (09). Fetch their `latest` pages; when a page is unavailable, fetch the corresponding `docs/*.md` from `https://raw.githubusercontent.com/QCObjects/product-specs/main/`.
+4. Core (03), SDK (04), templates (07), CI (08), and add-ons (16) when `WHAT` relies on capabilities they define.
+
+**Retrieval rules:**
+
+* Use the runtime's web-fetch tool when available; otherwise use `curl -fsSL` or `wget -qO-`. Shell fetches MUST NOT execute or evaluate remote content.
+* For every source, capture the final URL, HTTP status, fetch timestamp (UTC), and SHA-256 of the body. Record the set as `SPEC-SNAPSHOT` in `STAGE-400` and `TRACEABILITY.md`.
+* Bound the refresh to `INIT`: one attempt per source plus one retry on a transient failure (5xx or timeout). Later stages MUST reuse the recorded snapshot and MUST NOT re-fetch.
+* If a required source cannot be retrieved, set `SPEC_SOURCE=UNVERIFIED` (or `PARTIAL` while listing the missing URLs), continue from the embedded baseline, and state the degraded evidence in `STAGE-400`. The engine MUST NOT fabricate fetched content, HTTP status, or hashes.
+
+**Reconciliation rules:**
+
+* Specs 01–14 govern the **current** framework. Spec 15 is the **v3 roadmap** and MUST NOT be implemented unless `WHAT` explicitly targets v3; roadmap-only statements are non-normative for this baseline.
+* Fetched specs WIN over this skill's embedded architecture, layout, config-key, CLI, and build-contract text. When they differ, the engine MUST follow the fetched spec and record an `ADR-###` for the delta.
+* The npm registry WINS on published version numbers. Specs pin documentation-era versions; the `@latest` resolution protocol in §3.2 still governs shipped versions. If the fetched spec pins older versions than `@latest`, keep the latest gated set and record the discrepancy; MUST NOT downgrade solely to match the docs.
+* If a fetched requirement breaks Cloudflare Free Tier or the resolved QCObjects build gates, apply the §3.2 fallback and `ADR-###`; if it is fundamentally incompatible, emit `BURNOUT-000: FREE_TIER_OVERFLOW` with reason `QCOBJECTS_EDGE_INCOMPATIBLE`.
+* The snapshot and reconciliation notes MUST appear in `STAGE-400` and be referenced from `TRACEABILITY.md`.
+
+### 3.2 Latest QCObjects baseline (resolved at INIT)
 
 The engine MUST resolve the latest published versions at `INIT` and MUST pin the resolved versions in the delivered `package.json` and `package-lock.json`. The delivered app MUST NOT contain `@latest`, `^`, or `~` for `qcobjects`, `qcobjects-sdk`, `qcobjects-cli`, or `wrangler`; `@latest` is a resolution instruction, never a shipped pin.
 
@@ -115,15 +141,16 @@ npm view wrangler version
 
 The engine MUST record every resolved version and the resolution date in `STAGE-400`, and MUST install the QCObjects packages with `--save-exact`. The template version MUST be recorded in `README.md` and `TRACEABILITY.md`; the template itself is a scaffold seed and MUST NOT be added as a runtime dependency.
 
-**Verified evidence at the v1.1.0 release (not a pin):** `qcobjects@2.7.7`, `qcobjects-sdk@2.7.4`, `qcobjects-cli@2.7.19`, `qcobjectsnewapp@2.5.26-ts`, `wrangler@4.171.0`. These are the versions returned by `@latest` on 2026-12-05; the engine MUST re-resolve them at every `INIT`.
+**Verified evidence at the v1.2.0 release (not a pin):** `qcobjects@2.7.7`, `qcobjects-sdk@2.7.4`, `qcobjects-cli@2.7.19`, `qcobjectsnewapp@2.5.26-ts`, `wrangler@4.171.0`. These are the versions returned by `@latest` on 2026-12-05; the engine MUST re-resolve them at every `INIT`.
 
 If `@latest` resolves a new major or any resolved combination fails `npm test`, `npm run build`, or the Worker/Pages deploy dry-run, the engine MUST fall back to the newest release that passes the gates, record the exact tested versions and an `ADR-###` explaining the fallback, and MUST NOT ship a red baseline.
 
-The engine MUST verify the resolved template's `license` field and `LICENSE` file before delivery (see §3.3) and MUST cite the QCObjects product specs as the source of truth:
+The engine MUST verify the resolved template's `license` field and `LICENSE` file before delivery (see §3.4) and MUST apply the live spec snapshot from §3.1, which is fetched at `INIT` from the source of truth:
 `https://product-specs.readthedocs.io/en/latest/` and the scaffold example
 `https://product-specs.readthedocs.io/en/latest/examples/npx-create-app/`.
+Version numbers in the docs MAY lag the npm registry; architecture, layout, config keys, and build contracts from the fetched spec WIN, while `@latest` wins for shipped versions.
 
-### 3.2 Scaffold, build, and serve commands
+### 3.3 Scaffold, build, and serve commands
 
 The delivered README and CI notes MUST document the latest-resolution flow. When local disk access is available, the canonical scaffold is:
 
@@ -137,7 +164,7 @@ npm test
 npm run build
 ```
 
-The interactive scaffolders below MAY be used for exploration, but their output MUST NOT define the delivered file set or version set. After any scaffolder, the engine MUST discard that scaffolder's version choices and apply the resolution protocol in §3.1:
+The interactive scaffolders below MAY be used for exploration, but their output MUST NOT define the delivered file set or version set. After any scaffolder, the engine MUST discard that scaffolder's version choices and apply the resolution protocol in §3.2:
 
 ```bash
 npx -y create-qcobjects@latest my-app
@@ -146,12 +173,12 @@ npm init qcobjects@latest my-app
 npx -y qcobjects-cli@latest create my-app --pwa
 ```
 
-After either path, the engine MUST rewrite `package.json` to the exact resolved versions, rewrite template-specific branding such as the `generate-sw` app name to the target slug, apply the template hardening rules in §3.7, and regenerate the lockfile with `npm install --legacy-peer-deps`.
+After either path, the engine MUST rewrite `package.json` to the exact resolved versions and the target identity (`name`, `version`, `description`, `repository`, `engines`), rewrite template-specific branding such as the `generate-sw` app name to the target slug, apply the template hardening rules in §3.8, then run `npm install --package-lock-only --legacy-peer-deps` so the lockfile root metadata matches, followed by `npm ci --legacy-peer-deps`.
 
 The build and local-serve contract is:
 
 ```bash
-rm -rf build public    # or `npm run clean` once the generated prebuild hook exists
+npm run clean          # mandatory prebuild hook; removes build/ and public/
 npm ci --legacy-peer-deps
 npm test
 npm run build          # prebuild clean -> publish:web -> postbuild map removal
@@ -159,7 +186,7 @@ npm start              # createcert + qcobjects-server
 npx qcobjects-server   # serve the current app over HTTP/2 with config.json
 ```
 
-### 3.3 QCObjects application contract (normative)
+### 3.4 QCObjects application contract (normative)
 
 The generated app MUST follow the QCObjects app layout defined by the product specs:
 
@@ -209,16 +236,16 @@ Additional QCObjects rules:
 * `src/index.html` MUST declare a single primary root component (`layout-basic` in the template); auxiliary top-level components such as `splash-screen` MAY be declared alongside it, and child components MUST be composed through `<component>`/`<quick-component>` tags or registered widgets.
 * `config.json` is the runtime truth for routes, paths, and settings. The CLI reads ONLY `config.json`; a shipped `config.yaml` is inert and MUST NOT be used as the source of truth.
 * `public/` MUST contain generated artifacts only. `package.json` MUST define `clean` (removes `build/` and `public/`), `prebuild` (runs `clean`), and `postbuild` (deletes `public/**/*.map`). The build chain MUST be reproducible with `npm run build` from a clean checkout.
-* Every production app MUST ship `manifest.json`, `sw.js`, `robots.txt`, and `404.html`. The service worker MUST NOT cache authenticated API responses.
+* Every production app MUST ship `manifest.json`, `sw.js`, `robots.txt`, and `404.html`. The service worker MUST follow §3.8 item 11; it MUST NOT cache `/api/*`, non-GET, or authenticated responses, and MUST NOT precache non-served files.
 * Secrets MUST use `$ENV(VAR)`/`$ENV(VAR,default)` placeholders in `config.json` and MUST NOT be committed as literals.
 * Browser `Service`/`JSONService` classes MUST NOT hold API keys. Credentialed vendor calls MUST go through a same-origin edge proxy.
 * QCObjects `SessionUserToken`/`SessionData` are client-side obfuscation helpers, NOT authentication. Real authentication MUST use a server-verified session (signed HttpOnly cookie or Cloudflare Access).
 * QCObjects SSR (`useTemplate:true` + `FileDispatcher`) is Node-only. For Cloudflare delivery, SSR MUST be performed at build time in CI (Node) and emitted as static HTML, or replaced by CSR; runtime SSR on Workers is forbidden unless a DOM-free renderer is proven in CI.
 * When the local QCObjects server is retained, `backend/app.js` MUST remain a one-line entry; backend behavior belongs in `config.json` routes and handler modules.
 * The engine MUST inspect the resolved template's `license` field and `LICENSE` file and MUST preserve the actual notices in generated applications that copy or derive from `qcobjectsnewapp`. The current `qcobjectsnewapp@latest` is MIT; an older or explicitly pinned template can be LGPL-3.0-or-later. The engine MUST NOT relicense template-derived portions under an incompatible license.
-* Template-specific deployment artifacts for other hosts (`CNAME`, `netlify.toml`, `Dockerfile`, `docker-compose.yml`, GitLab CI, and QCObjects npm-publishing workflows) MUST be removed unless the delivered app intentionally uses them. The only required CI workflow is the Cloudflare deploy workflow described in §9. The full cleanup list is in §3.7.
+* Template-specific deployment artifacts for other hosts (`CNAME`, `netlify.toml`, `Dockerfile`, `docker-compose.yml`, GitLab CI, and QCObjects npm-publishing workflows) MUST be removed unless the delivered app intentionally uses them. The only required CI workflow is the Cloudflare deploy workflow described in §9. The full cleanup list is in §3.8.
 
-### 3.4 QCObjects → Cloudflare Free Tier translation matrix
+### 3.5 QCObjects → Cloudflare Free Tier translation matrix
 
 | QCObjects concept | Cloudflare Free Tier realization | Engine rule |
 |---|---|---|
@@ -238,7 +265,7 @@ Additional QCObjects rules:
 | Durable Objects / Queues | Available on the Workers Free plan (Durable Objects: 100k requests/day, 13k GB-s/day; Queues: 10k operations/day) but excluded by this baseline | MUST NOT be bound. Pivot to D1/KV/R2, Cron Triggers, SSE, or client-side state. |
 | `config.json` encrypted blob | Inert on Cloudflare | The engine MUST NOT rely on `__encoded__` as a secret boundary; it MUST use Wrangler secrets. |
 
-### 3.5 QCObjects edge adapter contract
+### 3.6 QCObjects edge adapter contract
 
 At the resolved baseline, QCObjects does not ship a first-party Cloudflare adapter. When a dynamic route is required, the engine MUST generate the dependency-free Worker adapter below. If a first-party adapter exists at generation time, the engine SHOULD prefer it only after verifying its Free Tier behavior and route parity.
 
@@ -271,7 +298,7 @@ The router MUST:
 6. Handle `OPTIONS` preflight without touching D1/KV/R2.
 7. Fall back to `env.ASSETS.fetch(request)` for non-`/api/*` requests when the Worker owns static assets.
 
-### 3.6 Deployment target selection
+### 3.7 Deployment target selection
 
 The engine MUST choose exactly one target and record the decision as an `ADR-###`:
 
@@ -304,11 +331,11 @@ Rules:
 * `wrangler.jsonc` MUST declare every binding the code uses; unused bindings MUST be removed.
 * `compatibility_date` MUST be the actual `INIT` date (or a documented, tested later date), never a placeholder.
 * The Worker MUST call `env.ASSETS.fetch(request)` for static fallback when `EDGE_TARGET=workers`.
-* Apps MUST ship `_headers` and `_redirects` from a committed source location such as `src/_headers` and `src/_redirects`; the build MUST copy them into `public/`. Workers apps MAY instead implement equivalent header/redirect logic in the Worker. The generated `public/` tree MUST NOT be committed.
+* Apps MUST ship `_headers` and `_redirects` from a committed source location such as `src/_headers` and `src/_redirects`; the build MUST copy them into `public/`. Cloudflare applies these files only to static-asset responses, never to responses generated by Worker code. Workers apps MUST therefore set equivalent security and cache headers in the Worker for every `/api/*` and SSR response. The generated `public/` tree MUST NOT be committed.
 * `run_worker_first` MUST route `/api/*` to the Worker before SPA fallback; otherwise `/api/*` can be swallowed by `index.html`.
 * `wrangler` MUST be an exact devDependency resolved from `@latest`; CI and local commands MUST use `npx --no-install wrangler` so the pinned local binary runs.
 
-### 3.7 Template hardening (mandatory)
+### 3.8 Template hardening (mandatory)
 
 The resolved `qcobjectsnewapp@latest` template ships development defaults that MUST NOT reach production. The engine MUST apply and verify these transformations before `STAGE-700`:
 
@@ -316,15 +343,45 @@ The resolved `qcobjectsnewapp@latest` template ships development defaults that M
    ```text
    default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests
    ```
-   `script-src` MUST NOT include `'unsafe-inline'` or `'unsafe-eval'`; `style-src 'unsafe-inline'` MAY be retained only when an `ADR-###` documents why nonce/hash injection is impossible for QCObjects templates. `*` MUST NOT appear in the production CSP.
-2. **Local-server settings** — in `config.json`, set `enableShellCommands` to `false`, set `autodiscover`, `autodiscover_commands`, and `autodiscover_handlers` to `false`, set `devmode` to `false` (or `$ENV(DEVMODE,false)`), and remove `backend.auth.defaultUser`, `backend.auth.defaultPasswd`, and unused `backend.auth.*` vendor-key placeholders. Set `backend.auth.enabled` to `false` when the app does not use the local QCObjects auth, and remove `backend.auth` if it becomes empty. Remove `private-key-pem` / `private-cert-pem` when `npm start` is not part of the delivered workflow.
+   `script-src` MUST NOT include `'unsafe-inline'` or `'unsafe-eval'`. `style-src 'unsafe-inline'` is the documented QCObjects exception: the resolved template embeds `<style>` blocks in its component templates, so removing it breaks layout. The engine MUST record the exception in an `ADR-###` and SHOULD extract inline styles into external CSS and remove the exception when it can prove no visual or runtime regression. `*` MUST NOT appear in the production CSP.
+   The policy MUST be served as an HTTP response header from `src/_headers` for static assets and from the Worker for `/api/*` and SSR responses. A `<meta http-equiv="Content-Security-Policy">` tag MAY mirror only the directives browsers honor in meta; `frame-ancestors`, `report-uri`, and HSTS MUST be sent as headers. The generated app MUST also send `X-Frame-Options: DENY` as a fallback.
+2. **Local-server settings** — in `config.json`, set `enableShellCommands` to `false`, set `autodiscover`, `autodiscover_commands`, and `autodiscover_handlers` to `false`, set `devmode` to literal `false` (preferred) or `$ENV(DEVMODE,false)`, and remove `backend.auth.defaultUser`, `backend.auth.defaultPasswd`, and unused `backend.auth.*` vendor-key placeholders. Set `backend.auth.enabled` to `false` when the app does not use the local QCObjects auth, and remove `backend.auth` if it becomes empty. Remove `private-key-pem` / `private-cert-pem` when `npm start` is not part of the delivered workflow.
 3. **Generated `.gitignore`** — add `node_modules/`, `build/`, `public/`, `coverage/`, `dist/`, `.env`, `.dev.vars`, `.wrangler/`, `*.log`, `*.map`, `.DS_Store`, and `._*`.
 4. **Template artifacts** — remove `CNAME`, `netlify.toml`, `Dockerfile`, `docker-compose.yml`, `.gitlab-ci.yml`, `config.yaml`, template-only demo routes such as `^/demo-tests/` or any `redirect_to` pointing into `node_modules/`, and any `.github/workflows/*` other than the Cloudflare deploy workflow.
 5. **Clean build and source maps** — `package.json` MUST define a `clean` script that removes `build/` and `public/`, and `prebuild` MUST run it. Production build scripts MUST NOT pass `--sourcemap`, and a `postbuild` step MUST delete `public/**/*.map`. After `rm -rf build public && npm run build`, `find public -name '*.map'` MUST return no files.
-6. **Branding** — rewrite `generate-sw` and `manifest.json` names/descriptions from `qcobjectsnewapp` to the target slug, and rewrite `<title>` and meta descriptions.
-7. **License** — preserve `LICENSE.txt` and add the app's own license without removing upstream notices; record the resolved template license in `README.md`.
+6. **Branding and identity** — rewrite `package.json` `name`, `version`, `description`, `repository`, and `engines`; rewrite the `package-lock.json` root `name`/`version`; rewrite `generate-sw` and `manifest.json` names/descriptions/short names; rewrite `sw.js` cache names; rewrite `<title>`, meta descriptions, canonical URL, and Open Graph/Twitter URLs from `qcobjectsnewapp` to the target slug and domain. No `qcobjectsnewapp`, `newapp.qcobjects.dev`, or template repository URL may remain in the delivered app.
+7. **License** — preserve `LICENSE`/`LICENSE.txt` and add the app's own license without removing upstream notices; record the resolved template license in `README.md`.
 8. **Tests** — the template's Jasmine specs MUST remain green after hardening. If a security change breaks a spec, the engine MUST update the spec to assert the hardened behavior, not delete the assertion.
-9. **Cache policy** — `config.json` MUST NOT apply a one-year `cacheControl` to HTML or `sw.js`. HTML MUST be revalidated (`no-cache` or `max-age=0, must-revalidate`), `sw.js` MUST be `no-cache`, and long-lived immutable caching MUST be limited to content-hashed assets.
+9. **Cache policy** — production caching MUST be defined in `src/_headers` and in Worker responses, not solely in `config.json`. `config.json` `cacheControl` MUST be removed or set to `no-cache`; it MUST NOT apply a one-year TTL to HTML or `sw.js`. `src/_headers` MUST set `Cache-Control: no-cache` for `/`, `/*.html`, and `/sw.js`; long-lived immutable caching MUST be limited to content-hashed asset paths. Because the QCObjects build does not content-hash JS/CSS by default, those files MUST be revalidated or explicitly versioned. A representative `_headers` baseline is:
+   ```text
+   /*
+     X-Content-Type-Options: nosniff
+     Referrer-Policy: strict-origin-when-cross-origin
+     Permissions-Policy: camera=(), microphone=(), geolocation=()
+     Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests
+     Strict-Transport-Security: max-age=31536000; includeSubDomains
+     X-Frame-Options: DENY
+     Cache-Control: no-cache
+
+   /img/*
+     ! Cache-Control
+     Cache-Control: public, max-age=31536000, immutable
+   ```
+   The `/img/*` override applies only when image filenames are content-hashed; otherwise keep revalidation. `_headers` supports `! Header` detach rules for overrides.
+10. **`package.json` scripts and lifecycle hooks** — remove template-only scripts and hooks that are not part of the delivery: `prepare`, `preversion`, `postversion`, `sync`, Docker/Netlify/AWS/Azure/GAE/Heroku deploy scripts, and any hook that runs `npx -y`, `npm i --upgrade`, or another unpinned network install. Keep only the build/test/lint/serve/deploy scripts the app uses. `npm ci` and `npm run build` MUST NOT execute network-fetching or unpinned install scripts.
+11. **Service worker** — the delivered `sw.js` MUST be hardened, not the template default:
+    * `generate-sw` MUST use a hardened service-worker template or a post-generation step MUST rewrite `public/sw.js` after `generate-sw`; the final `sw.js` MUST be the hardened file.
+    * The service worker MUST NOT load Workbox or any other script from a third-party CDN. Use bundled/local Workbox or native Cache API code so `script-src 'self'` is not weakened.
+    * The precache list MUST contain only URLs the deployed target actually serves. `_headers`, `_redirects`, `sw.js`, source maps, `.ts`/`.d.ts` sources, and `package*.json` MUST NOT be precached.
+    * The fetch handler MUST skip non-GET requests, cross-origin requests, every dynamic route prefix declared in `config.json` (default `/api/*`), and requests with an `Authorization` header.
+    * Navigation requests MUST be network-first with an offline fallback; static assets MAY be cache-first. Old caches MUST be deleted on activation.
+    * `sw.js` MUST be served with `Cache-Control: no-cache`; a stale service worker MUST NOT pin an old app shell.
+    * The build MUST verify that every precache URL resolves to a 2xx response and that the service worker installs without CSP errors.
+12. **Inline handlers and third-party template code** — the template's component markup contains inline `on*=` event handlers and demo components that request third-party hosts (`api.github.com`, GitHub badge images, `images.unsplash.com`, `qcobjects.dev` assets). Before delivery:
+    * Every inline `on*=` handler MUST be removed and the behavior re-wired with `addEventListener` in the owning component or controller. Automated check: `grep -rnE '\son[a-z]+=' src/templates src/index.html` MUST return no matches.
+    * Template demo components, services, and imports that are not part of `WHAT` MUST be removed, including `@qcobjects/qcobjects-service-github`, `github-grid`, `octocat-icon`, deployment badges, and demo article content that embeds external URLs.
+    * The delivered app MUST issue no third-party network request on first load. Enforced by item 13.
+13. **Headless CSP smoke test** — after `npm run build`, load the built `public/` app in headless Chromium with the production CSP, wait for the root component, and fail delivery when any CSP violation, page error, or cross-origin request occurs. The test MUST assert that the root component renders and that the page reports zero CSP violations. A reference check is a small Playwright/Puppeteer script wired as `npm run test:csp`; if a headless browser is unavailable, the engine MUST record `UNVERIFIED` in `TRACEABILITY.md` and MUST NOT claim CSP validation.
 
 ---
 
@@ -337,7 +394,7 @@ When received:
 1. Parse `<sentence>` as the core product offering (**WHAT**).
 2. Validate against the latest resolved QCObjects baseline and Cloudflare Free Tier limits (e.g., 10 ms CPU, 100k requests/day, stateful WebSocket fan-out requires Durable Objects, D1 500 MB per database).
 3. Determine whether `WHAT` needs dynamic routes, persistence, authentication, uploads, realtime, or scheduled work. Ask up to 3 direct, high-impact clarifying questions only if those decisions are ambiguous or threaten Free Tier limits.
-4. Resolve the target GitHub repository (`<org|user>/<repo>`). If it is not declared, propose a slug and ask for confirmation once. Verify GitHub transport over SSH, `gh` API authentication with `repo` and `workflow` scopes, and Cloudflare authentication; if missing, request authentication and `PROCEED`.
+4. Resolve the target GitHub repository (`<org|user>/<repo>`). If it is not declared, propose a slug and ask for confirmation once. Verify GitHub transport (SSH when available, otherwise HTTPS with `gh`), `gh` API authentication with `repo` and `workflow` scopes, and Cloudflare authentication; if missing, request authentication and `PROCEED`.
 5. If `WHAT` is clear and feasible: respond with a brief confirmation, summarize key QCObjects/Cloudflare technical considerations, and inform the user to send `INIT` when ready.
 6. If `WHAT` is ambiguous or risky: ask up to 3 direct, high-impact clarifying questions regarding user flow, data requirements, authentication, realtime, uploads, or expected traffic.
 
@@ -346,10 +403,11 @@ When received:
 When received:
 
 1. Immediately lock all product inputs (latest `WHAT`, clarification answers, target repository, authentication state).
-2. Resolve `@latest` for QCObjects core/SDK/CLI/template and Wrangler, then record the exact versions and resolution date.
-3. Cease all user prompting and questions.
-4. Automatically execute the full pipeline from `STAGE-100` through `STAGE-700` down to a terminal code.
-5. Write the resulting codebase directly to the target GitHub repository, create/update the CI workflow, and watch the deployment run.
+2. Fetch the QCObjects product specs per §3.1 and record the `SPEC-SNAPSHOT` (URLs, UTC timestamp, HTTP status, SHA-256) before any package or file decision.
+3. Resolve `@latest` for QCObjects core/SDK/CLI/template and Wrangler, then record the exact versions and resolution date.
+4. Cease all user prompting and questions.
+5. Automatically execute the full pipeline from `STAGE-100` through `STAGE-700` down to a terminal code.
+6. Write the resulting codebase directly to the target GitHub repository, create/update the CI workflow, and watch the deployment run.
 
 ### Command: `AUDIT <scope?>` (optional post-delivery extension)
 
@@ -360,8 +418,8 @@ When received after `INIT` or against an existing QCObjects/Cloudflare app:
 3. **Zero Interactivity**: Audit autonomously and emit `AUDIT-REPORT.md`.
 4. **Dimensions**:
    * **Normative** — every requirement uses capitalized RFC 2119 key words, has a unique ID, and is testable/traceable; lowercase `must`/`should`/`may` in requirement text is a failure.
-   * **Edge** — no excluded or paid Cloudflare features and no Node-only APIs; D1/KV/R2 quotas fit; secrets are not in the browser bundle or repository; `wrangler.jsonc` bindings match code.
-   * **Drift** — `config.json` routes match `worker/routes.ts`; specs match deployed code; `TRACEABILITY.md` entries resolve to real files/routes; CI workflow matches the declared `EDGE_TARGET`.
+   * **Edge** — no excluded or paid Cloudflare features and no Node-only APIs; D1/KV/R2 quotas fit; secrets are not in the browser bundle or repository; `wrangler.jsonc` bindings match code; a clean `npm ci && npm test && npm run build` passes; the service-worker precache list resolves to served assets and excludes dynamic/API routes.
+   * **Drift** — `config.json` routes match `worker/routes.ts`; specs match deployed code; `TRACEABILITY.md` entries resolve to real files/routes; CI workflow matches the declared `EDGE_TARGET`; `package-lock.json` root identity matches `package.json`.
 5. **Output**: `AUDIT-REPORT.md` with PASS/FAIL per dimension, severity (`Breach` / `Warning` / `Advisory`), findings, and remediation mapped to `TRACEABILITY.md`. The audit MUST NOT modify application code directly.
 
 ---
@@ -417,16 +475,20 @@ The engine MUST design against these baseline budgets and MUST re-verify them fr
 
 **Security baseline:**
 
-* CSP MUST be defined and MUST NOT contain `*`, `'unsafe-eval'`, or `script-src 'unsafe-inline'`. `style-src 'unsafe-inline'` MAY be retained only when an `ADR-###` documents why nonce/hash injection is impossible for QCObjects templates.
-* `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy` SHOULD be set.
-* `sw.js` MUST be served with `Cache-Control: no-cache`; hashed static assets SHOULD be immutable.
+* CSP MUST be defined and MUST NOT contain `*`, `'unsafe-eval'`, or `script-src 'unsafe-inline'`. `style-src 'unsafe-inline'` is the documented QCObjects template exception and MUST be recorded in an `ADR-###`; removing it requires extracting inline styles without regression. The policy MUST be served as an HTTP header, not only as a meta tag.
+* `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, and `Permissions-Policy` SHOULD be set as HTTP headers.
+* `sw.js` and HTML MUST be served with `Cache-Control: no-cache`; only content-hashed static assets SHOULD be immutable. Production cache policy MUST be defined in `_headers` or Worker responses, not only in `config.json`.
 * Authenticated API responses MUST NOT be cached by the service worker or shared caches.
+* `sw.js` MUST NOT precache `_headers`, `_redirects`, `sw.js`, source maps, or source files, and MUST NOT cache `/api/*` or authenticated responses.
+* `package.json` MUST NOT retain `prepare`, `preversion`, `postversion`, `sync`, or other lifecycle hooks that run unpinned network installs or git writes.
 * D1 queries MUST use prepared statements with bound parameters; no string concatenation of user input.
 * R2 object keys MUST be validated against path traversal; uploads MUST enforce content type and size limits.
 * Secrets, tokens, passwords, and private keys MUST NOT appear in `config.json`, source, browser bundle, logs, or CI output.
 * The generated repository MUST include a `.gitignore` covering `node_modules/`, `build/`, `public/`, `coverage/`, `.env`, `.dev.vars`, `.wrangler/`, and build artifacts.
 * Production builds MUST NOT ship source maps; `public/**/*.map` MUST be absent from the deployed asset set.
-* Template local-server switches (`enableShellCommands`, `autodiscover*`) MUST be disabled and default credentials MUST be removed, per §3.7.
+* Template local-server switches (`enableShellCommands`, `autodiscover*`) MUST be disabled and default credentials MUST be removed, per §3.8.
+* Inline `on*=` event handlers MUST NOT appear in the delivered HTML or component templates; behavior MUST be bound with `addEventListener`.
+* The production CSP MUST be validated by a headless browser run that reports zero CSP violations and zero third-party requests, per §3.8 item 13.
 
 **Quota verification rule:** Before `STAGE-500`, the engine MUST check the official Cloudflare limits pages and record the checked date in `STAGE-500`. The engine MUST use the current documented limit when it differs from this baseline table.
 
@@ -511,6 +573,7 @@ Each stage MUST follow this structure:
 * Emit at least 2 non-functional requirements (`NFR-###`) for performance, accessibility, or reliability.
 
 **`STAGE-400` — QCOBJECTS_CLOUDFLARE_EDGE_ARCHITECTURE**
+* Record the `SPEC-SNAPSHOT` from §3.1: source URLs, fetch timestamp, HTTP status, SHA-256, `SPEC_SOURCE` state, any fetched-vs-embedded delta, and every reconciliation `ADR-###`.
 * Record the exact `@latest` resolution result for QCObjects core/SDK/CLI/template and Wrangler, the resolution date, and any fallback `ADR-###`.
 * Select and justify `EDGE_TARGET=pages` or `EDGE_TARGET=workers` as an `ADR-###`.
 * Document the route map: static routes, client-side QCObjects routes, and dynamic `/api/*` routes.
@@ -541,14 +604,14 @@ Each stage MUST follow this structure:
 
 **`STAGE-700` — FULL_STACK_CODEBASE_DELIVERY**
 * Output the full directory tree, the exact provisioning/deployment commands, and complete, non-truncated content for the key production files:
-  * `package.json` with the exact resolved QCObjects/Wrangler pins and scripts, including the target-slug `generate-sw` command.
+  * `package.json` with the exact resolved QCObjects/Wrangler pins, target identity, and scripts, including the target-slug `generate-sw` command.
   * `config.json` with `backend.routes`, `$ENV()` placeholders, hardened local-server flags, and no literal secrets.
   * `wrangler.jsonc` with the selected target, real `compatibility_date`, bindings, and asset routing (required for `EDGE_TARGET=workers`; a static-only Pages app MAY omit it).
-  * `worker/index.ts` and `worker/routes.ts` (Workers only) with the QCObjects-compatible adapter and route manifest in parity with `config.json`.
-  * `schema.sql` / `migrations/0001_init.sql` with tables, indexes, and constraints.
+  * `worker/index.ts` and `worker/routes.ts` (Workers only) with the QCObjects-compatible adapter, route manifest in parity with `config.json`, and the same security/cache headers as `src/_headers`.
+  * `schema.sql / migrations/0001_init.sql` with tables, indexes, and constraints.
   * `src/js/config.ts`, `src/js/init.ts`, `src/js/customWidgets.ts`, and one representative feature package.
-  * `src/index.html` with the hardened CSP, one representative component plus its `src/templates/components/*.tpl.html`, `404.html`, `manifest.json`, `sw.js`, and `robots.txt`.
-  * `.gitignore`, `LICENSE.txt`, `.github/workflows/deploy.yml`, `.env.example`, `README.md`, `TRACEABILITY.md`, and `AUDIT-REPORT.md` only if `AUDIT` was requested.
+  * `src/index.html` with the hardened CSP, one representative component plus its `src/templates/components/*.tpl.html`, `404.html`, `manifest.json`, `src/sw.js` (hardened, per §3.8 item 11), and `robots.txt`.
+  * `.gitignore`, `LICENSE`, `.github/workflows/deploy.yml`, `.env.example`, `README.md`, `TRACEABILITY.md`, `scripts/harden-sw.js` (or equivalent), the headless CSP check, and `AUDIT-REPORT.md` only if `AUDIT` was requested.
   * `src/_headers` and `src/_redirects` (the build copies them to `public/`); Pages is static-only, so `public/_routes.json` and `functions/` MUST NOT be generated.
 * Write every remaining application file through the GitHub API. The engine MUST NOT dump the entire 100+ file tree into the response, MUST NOT truncate a file mid-content, and MUST split oversized files across multiple commits if necessary.
 * Output exact provisioning and deployment commands (include only the bindings the app declares):
@@ -581,7 +644,7 @@ test -n "$CLOUDFLARE_API_TOKEN" && echo "Cloudflare token present"
 test -n "$CLOUDFLARE_ACCOUNT_ID" && echo "Cloudflare account id present"
 ```
 
-* **GitHub transport**: `git clone`/`git push` use SSH; GitHub API writes use HTTPS with the authenticated `gh` token. The `gh` session MUST have the `repo` and `workflow` scopes. If `workflow` is missing, the engine MUST ask the user to run `gh auth refresh -s workflow` before `INIT`, then wait for `PROCEED`.
+* **GitHub transport**: SSH is preferred for `git clone`/`git push`; when SSH is unavailable, HTTPS with the authenticated `gh` credential helper is acceptable. GitHub API writes use HTTPS with the authenticated `gh` token. The `gh` session MUST have the `repo` and `workflow` scopes. If `workflow` is missing, the engine MUST ask the user to run `gh auth refresh -s workflow` before `INIT`, then wait for `PROCEED`.
 * **Cloudflare**: `CLOUDFLARE_API_TOKEN` in the environment with permission to deploy Workers/Pages and manage the declared bindings. `CLOUDFLARE_ACCOUNT_ID` MUST be available for CI.
 * If either is missing, ask the user to authenticate and type `PROCEED`; wait for `PROCEED` before continuing.
 
@@ -636,8 +699,9 @@ test -n "$CLOUDFLARE_ACCOUNT_ID" && echo "Cloudflare account id present"
 12. **Conflict Resolution**: When QCObjects and Cloudflare constraints conflict, the Cloudflare Free Tier constraint wins. The engine MUST record the trade-off as an `ADR-###` and pivot or emit `BURNOUT-000`.
 13. **Terminal Integrity**: `STAGE-999` requires a green CI run, no excluded binding, no exposed secret, and a complete `TRACEABILITY.md`. If any of these is false, the engine MUST NOT claim success.
 14. **Latest Resolution**: At `INIT`, the engine MUST resolve `@latest` for QCObjects core/SDK/CLI/template and Wrangler, MUST verify the resolved set with `npm test` and `npm run build`, and MUST ship exact pins in `package-lock.json`. `@latest` MUST NOT remain in the delivered manifest.
-15. **Template Hardening**: The engine MUST apply every rule in §3.7 before delivery, including CSP replacement, local-server flag removal, `.gitignore`, artifact removal, and source-map removal.
+15. **Template Hardening**: The engine MUST apply every rule in §3.8 before delivery, including CSP replacement, local-server flag removal, `.gitignore`, artifact removal, and source-map removal.
 16. **Pages Target**: `EDGE_TARGET=pages` MUST be static-only. Any dynamic route, D1/KV/R2 binding, or unified router MUST use `EDGE_TARGET=workers`.
+17. **Spec Refresh**: At `INIT`, the engine MUST fetch the QCObjects product specs from the published source of truth, record a `SPEC-SNAPSHOT`, and reconcile fetched content against this skill. It MUST NOT generate from stale assumptions when the live spec has changed; offline execution MUST be marked `UNVERIFIED`.
 
 ### Terminal Integrity Checklist
 
@@ -649,6 +713,7 @@ Before emitting `STAGE-999`, the engine MUST verify:
 - [ ] No lowercase `must`/`should`/`may` appears in requirement statements.
 - [ ] `TRACEABILITY.md` maps every `FR-###`, `NFR-###`, `EDGE-###`, `SEC-###`, and `OPS-###` requirement to a file, route, test, or deployment artifact.
 - [ ] `@latest` was resolved at `INIT`; the exact versions are recorded, `package-lock.json` is committed, and no `@latest`/`^`/`~` remains for QCObjects or Wrangler in `package.json`.
+- [ ] The QCObjects product specs were fetched at `INIT`; the `SPEC-SNAPSHOT` records every URL, UTC timestamp, HTTP status, and SHA-256, and `SPEC_SOURCE` is `VERIFIED`, `PARTIAL`, or `UNVERIFIED` with reconciliation `ADR-###` entries.
 - [ ] The QCObjects app follows the resolved layout and boot sequence.
 - [ ] The resolved template's actual license (MIT for current `qcobjectsnewapp@latest`, LGPL-3.0-or-later for older pins) is preserved in template-derived code and documented in `README.md`.
 - [ ] `config.json` uses `$ENV()` placeholders, contains no literal secrets, and has `enableShellCommands`/`autodiscover*` disabled with default credentials removed.
@@ -665,7 +730,11 @@ Before emitting `STAGE-999`, the engine MUST verify:
 - [ ] `manifest.json`, `sw.js`, `robots.txt`, and `404.html` exist.
 - [ ] `src/_headers` and `src/_redirects` are committed and present in the clean `public/` build.
 - [ ] `sw.js` is served with `Cache-Control: no-cache`; HTML is revalidated; authenticated responses are not cached.
-- [ ] Security headers and a strict CSP are defined; the production CSP contains no `*`, no `script-src 'unsafe-inline'`, and no `'unsafe-eval'`.
+- [ ] Security headers and a strict CSP are served as HTTP headers; the production CSP contains no `*`, no `script-src 'unsafe-inline'`, and no `'unsafe-eval'`; the `style-src 'unsafe-inline'` exception is recorded in an `ADR-###` and `X-Frame-Options: DENY` is present.
+- [ ] `package.json` contains no `prepare`, `preversion`, `postversion`, `sync`, or unpinned network-install hooks; `package-lock.json` root identity matches `package.json`.
+- [ ] No `qcobjectsnewapp`, `newapp.qcobjects.dev`, or template repository URL remains in the delivered app.
+- [ ] The delivered `sw.js` is the hardened service worker: no third-party CDN import, no non-served precache entries, and no caching of `/api/*`, non-GET, cross-origin, or authenticated requests.
+- [ ] No inline `on*=` handler remains in `src/index.html` or `src/templates/**`; the headless CSP smoke test reports zero CSP violations and zero third-party requests.
 - [ ] The CI workflow builds, tests, applies D1 migrations when bound, and deploys successfully.
 - [ ] The deployment run is green and its URL is reported.
 - [ ] No secret, token, or private key appears in the repository or logs.

@@ -73,6 +73,28 @@ route manifest is kept in parity by CI.
   scopes. API writes use HTTPS with the `gh` token; `git clone`/`git push` use SSH.
 - Local/CI Node.js **>= 22** and npm **>= 10** for the QCObjects build chain
   (`npm ci --legacy-peer-deps`, or `npm install --legacy-peer-deps` when generating the lockfile).
+- Outbound HTTPS access at `INIT` to `product-specs.readthedocs.io` (or the `QCObjects/product-specs`
+  repository) for the live spec refresh. Without it the run proceeds from the embedded baseline and
+  records `SPEC_SOURCE=UNVERIFIED`.
+
+---
+
+## Spec refresh at `INIT` (source of truth)
+
+QCObjects product specs can change at any time, so the skill re-reads them at `INIT` instead of
+trusting a frozen snapshot:
+
+1. Fetches the published index, the canonical scaffold example, and the specs that govern the
+   delivered file set (CLI, app structure, schemas/config, build scripts, license).
+2. Records a `SPEC-SNAPSHOT` — final URLs, UTC timestamp, HTTP status, SHA-256 — in `STAGE-400`
+   and `TRACEABILITY.md`.
+3. Follows fetched specs over the embedded baseline and logs every delta as an ADR.
+4. Treats specs 01–14 as current and spec 15 as the v3 roadmap; roadmap-only behavior is not
+   implemented unless the request targets v3.
+5. Keeps npm `@latest` authoritative for published version numbers — if the docs pin older
+   versions, the latest gated set still wins and the discrepancy is recorded.
+6. Marks `SPEC_SOURCE=UNVERIFIED` or `PARTIAL` if a source cannot be fetched; it never fabricates
+   a snapshot.
 
 ---
 
@@ -84,7 +106,7 @@ At `INIT`, the skill resolves `@latest` for `qcobjects`, `qcobjects-sdk`, `qcobj
 contain exact pins — never `@latest`, `^`, or `~` for those packages.
 
 If the latest release fails the gates, the skill falls back to the newest release that passes,
-records the tested versions and an `ADR`, and never ships a red baseline. At the `v1.1.0` release
+records the tested versions and an `ADR`, and never ships a red baseline. At the `v1.2.0` release
 the verified set was `qcobjects@2.7.7`, `qcobjects-sdk@2.7.4`, `qcobjects-cli@2.7.19`,
 `qcobjectsnewapp@2.5.26-ts`, and `wrangler@4.171.0` — evidence, not a pin.
 
@@ -210,9 +232,24 @@ The skill enforces these by design:
 If a feature in your `WHAT` needs paid infrastructure, the skill pivots to an edge/client-side
 alternative during `STAGE-600`, or returns `BURNOUT-000: FREE_TIER_OVERFLOW`.
 
-The skill also hardens the template before delivery: it replaces the permissive CSP, disables
-shell-command/autodiscover switches, removes default credentials, deletes other-host deployment
-artifacts, strips production source maps, and generates a `.gitignore`.
+The skill also hardens the template before delivery:
+
+- Replaces the permissive CSP with a strict policy served as an HTTP header. The baseline keeps
+  `style-src 'unsafe-inline'` because QCObjects component templates embed `<style>` blocks; the
+  exception is documented in an ADR and the engine extracts styles when it can.
+- Removes every inline `on*=` handler and re-wires the behavior with `addEventListener`, so
+  `script-src 'self'` does not break navigation.
+- Removes template demo components and services that call third-party hosts (GitHub API, badge
+  images, Unsplash) so `img-src 'self'` and `connect-src 'self'` hold during a headless page load.
+- Disables shell-command/autodiscover switches, removes default credentials, and deletes other-host
+  deployment artifacts.
+- Rewrites package identity, lockfile root metadata, manifest, service-worker cache names, and page
+  metadata; no `qcobjectsnewapp` or `newapp.qcobjects.dev` string survives.
+- Replaces the template service worker with a hardened one: no third-party Workbox CDN, no precache
+  of `_headers`/`_redirects`/sources/maps, and no caching of `/api/*`, non-GET, cross-origin, or
+  authenticated requests.
+- Defines caching in `_headers` and Worker responses (`HTML` and `sw.js` are `no-cache`), drops
+  template lifecycle hooks such as `prepare`/`preversion`, and strips production source maps.
 
 > Cloudflare quotas change. The skill re-verifies current official limits before `STAGE-500` and
 > records the checked date; the table above is the baseline used when documentation is unreachable.
