@@ -93,7 +93,7 @@ The engine MUST cite the QCObjects product specs as the source of truth:
 
 ### 3.2 Scaffold, build, and serve commands
 
-The engine MUST use one of these equivalent scaffold commands in the delivered README and CI notes:
+The delivered README and CI notes MUST document one of these equivalent scaffold commands. When local disk access is available, the engine SHOULD use the scaffolder; otherwise it MUST generate the equivalent files directly through the GitHub API:
 
 ```bash
 npx create-qcobjects my-app
@@ -189,7 +189,9 @@ Additional QCObjects rules:
 
 ### 3.5 QCObjects edge adapter contract
 
-When `WHAT` requires any dynamic route, the engine MUST generate a dependency-free Worker adapter that mirrors QCObjects backend semantics:
+At the pinned baseline, QCObjects does not ship a first-party Cloudflare adapter. When a dynamic route is required, the engine MUST generate the dependency-free Worker adapter below. If a first-party adapter exists at generation time, the engine SHOULD prefer it only after verifying its Free Tier behavior and route parity.
+
+The adapter MUST mirror QCObjects backend semantics:
 
 ```ts
 export interface QCEdgeContext {
@@ -250,6 +252,7 @@ Rules:
 * `wrangler.jsonc` MUST declare every binding the code uses; unused bindings MUST be removed.
 * The Worker MUST call `env.ASSETS.fetch(request)` for static fallback when `EDGE_TARGET=workers`.
 * Pages apps MUST ship `_headers` and `_redirects`; Workers apps MUST ship equivalent header/redirect rules in the Worker or `public/_headers` where supported.
+* Pages apps that use Functions MUST ship `public/_routes.json` with `include: ["/api/*"]` so static asset requests do not invoke a Function and consume the Workers request quota.
 * `run_worker_first` MUST route `/api/*` to the Worker before SPA fallback; otherwise `/api/*` can be swallowed by `index.html`.
 
 ---
@@ -329,12 +332,12 @@ The engine MUST design against these baseline budgets and MUST re-verify them fr
 | Pages builds | 500/month | Prefer Wrangler CI deploys; avoid redundant preview builds. |
 | D1 storage | 500 MB/database; 5 GB/account | Schema and retention MUST fit; archive to R2 when needed. |
 | D1 rows | 5M read/day; 100k written/day | Index filter columns; batch writes; avoid per-request writes. |
-| KV | 100k reads/day; 1k writes/day; 1 GB; 25 MiB/value | Read cache only; never write on every request. |
+| KV | 100k reads/day; 1k writes/day; 1 GB; 25 MiB/value; 1 write/second to the same key | Read cache only; never write on every request or use KV as a counter. |
 | R2 | 10 GB-month; 1M Class A/month; 10M Class B/month; free egress | Uploads and large assets; validate object keys. |
 | Cache API | 512 MB/object; 50 calls/request | Use for non-personalized GET responses. |
 | Cron Triggers | 5/account; 10 ms CPU/invocation | Optional; idempotent only; no Queues and no long jobs. |
 
-**Forbidden without exemption:** Durable Objects, Queues, Workers AI paid inference, Vectorize beyond a verified free allocation, Image Resizing beyond free limits, paid WAF/rate limiting, and any binding that requires a paid plan. If `WHAT` requires a forbidden capability, the engine MUST pivot during `STAGE-600` or emit `BURNOUT-000`.
+**Forbidden without exemption:** Durable Objects (even where a free allocation exists, this baseline forbids them for deterministic delivery), Queues, Workers AI paid inference, Vectorize beyond a verified free allocation, Image Resizing beyond free limits, paid WAF/rate limiting, and any binding that requires a paid plan. If `WHAT` requires a forbidden capability, the engine MUST pivot during `STAGE-600` or emit `BURNOUT-000`.
 
 **Security baseline:**
 
@@ -420,7 +423,7 @@ Each stage MUST follow this structure:
 **`STAGE-200` — 5W2H_ZERO_COST_MATRIX**
 * Output a formatted 5W2H matrix (Who, What, When, Where, Why, How, How Much) incorporating the user's `WHAT`.
 * `How Much` MUST be `$0.00/month` and MUST list the Cloudflare resources allocated to each function.
-* Include a `NORMATIVE LEDGER` table with counts of `MUST`, `MUST NOT`, `SHOULD`, `SHOULD NOT`, and `MAY` statements and their IDs.
+* Include a `NORMATIVE LEDGER` table with counts of `MUST`, `MUST NOT`, `SHOULD`, `SHOULD NOT`, and `MAY` statements and their ID ranges.
 * Emit normative budget constraints (`EDGE-###`) for the declared traffic, storage, and build assumptions.
 
 **`STAGE-300` — VISION_MISSION_SYNTHESIS**
@@ -465,7 +468,7 @@ Each stage MUST follow this structure:
   * `schema.sql` / `migrations/0001_init.sql` with tables, indexes, and constraints.
   * `src/js/config.ts`, `src/js/init.ts`, `src/js/customWidgets.ts`, and the feature packages.
   * `src/templates/components/*.tpl.html`, `src/css/*`, `src/index.html`, `404.html`, `manifest.json`, `sw.js`, `robots.txt`.
-  * `public/_headers`, `public/_redirects` (Pages), or equivalent Worker header/redirect logic.
+  * `public/_headers`, `public/_redirects`, and `public/_routes.json` (Pages with Functions), or equivalent Worker header/redirect routing logic.
   * `.github/workflows/deploy.yml`, `.env.example`, `README.md`, `TRACEABILITY.md`, and `AUDIT-REPORT.md` only if `AUDIT` was requested.
 * Output exact provisioning and deployment commands (include only the bindings the app declares):
   ```bash
@@ -492,6 +495,7 @@ The engine MUST verify authentication before `INIT` and MUST NOT proceed otherwi
 gh auth status
 ssh -T git@github.com
 test -n "$CLOUDFLARE_API_TOKEN" && echo "Cloudflare token present"
+test -n "$CLOUDFLARE_ACCOUNT_ID" && echo "Cloudflare account id present"
 ```
 
 * **GitHub**: authenticated `gh` session over SSH. No other GitHub authentication method is allowed.
