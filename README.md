@@ -68,7 +68,7 @@ route manifest is kept in parity by CI.
   and manage the declared D1/KV/R2 bindings. `CLOUDFLARE_ACCOUNT_ID` is needed for CI.
 - GitHub access over **SSH** (the skill commits via `gh`); an authenticated `gh` session.
 - Local/CI Node.js **>= 22** and npm **>= 10** for the QCObjects build chain
-  (`npm ci --legacy-peer-deps`).
+  (`npm ci --legacy-peer-deps`, or `npm install --legacy-peer-deps` when generating the lockfile).
 
 ---
 

@@ -58,7 +58,7 @@ All specifications, stages, ADRs, and delivery artifacts produced by this skill 
 7. Every requirement MUST have a unique identifier from one of these families: `FR-###` (functional), `NFR-###` (non-functional), `EDGE-###` (Cloudflare/QCObjects edge constraint), `SEC-###` (security), or `OPS-###` (operations). Architecture decisions MUST use `ADR-###`.
 8. Every requirement MUST be testable or verifiable. Each statement MUST be followed by a `Verification:` line naming the test, check, or artifact that proves it.
 9. No stage MAY emit a requirement that contradicts another stage. If a conflict is discovered, the later stage MUST resolve it explicitly, record the resolution as an `ADR-###`, and mark the superseded requirement.
-10. The final delivery MUST include a `TRACEABILITY.md` that maps every `FR-###`/`NFR-###` to a file, route, test, or deployment artifact.
+10. The final delivery MUST include a `TRACEABILITY.md` that maps every `FR-###`, `NFR-###`, `EDGE-###`, `SEC-###`, and `OPS-###` requirement to a file, route, test, or deployment artifact.
 
 **Correct usage example:**
 
@@ -84,7 +84,7 @@ The engine MUST target this baseline unless the user explicitly declares a diffe
 | Core | `qcobjects` | `2.5.142` | Class system, `Component`, `Controller`, `View`, `Service`, routing, `Package`/`Import`, processors |
 | SDK | `qcobjects-sdk` | `2.5.105` | Grid/list/slider/modal/form/effects/splash components, `ShadowedComponent`, session helpers |
 | CLI | `qcobjects-cli` | `2.5.158` | Scaffold, serve, build, `publish:static`, `generate-sw` |
-| Template | `qcobjects-new-app` | `2.4.40-ts` | Canonical PWA shell and reference layout |
+| Template | `qcobjectsnewapp` | `2.4.40-ts` | Canonical PWA shell and reference layout |
 | Runtime | Node.js | `>=22` (local/CI only) | QCObjects CLI, `tsc`, `esbuild`, build-time SSR |
 
 The engine MUST cite the QCObjects product specs as the source of truth:
@@ -96,11 +96,13 @@ The engine MUST cite the QCObjects product specs as the source of truth:
 The delivered README and CI notes MUST document one of these equivalent scaffold commands. When local disk access is available, the engine SHOULD use the scaffolder; otherwise it MUST generate the equivalent files directly through the GitHub API:
 
 ```bash
-npx create-qcobjects my-app
+npx -y create-qcobjects my-app
 npm create qcobjects my-app
 npm init qcobjects my-app
-npx qcobjects create my-app --pwa
+npx -y qcobjects-cli@2.5.158 create my-app --pwa
 ```
+
+After scaffolding, the engine MUST rewrite `package.json` to the pinned baseline versions above and regenerate the lockfile with `npm install --legacy-peer-deps`; whichever QCObjects versions a scaffolder happens to install MUST NOT define the delivered version set.
 
 The build and local-serve contract is:
 
@@ -127,8 +129,8 @@ myapp/
     img/                   # icons and image assets
     js/
       config.ts            # CONFIG settings binding
-      init.ts              # boot sequence; exactly one root component
-      customWidgets.ts     # RegisterWidget(...) calls
+      init.ts              # imports CONFIG bootstrap, packages, and widgets
+      customWidgets.ts     # RegisterWidgets(...) calls
       packages/            # <org>.<app>.{components,controllers,services,models,views,effects}
     templates/
       components/          # <name>.tpl.html; name <-> file correspondence
@@ -136,7 +138,7 @@ myapp/
   spec/ + support/         # jasmine specs mirroring src/
 ```
 
-The boot sequence in `src/js/init.ts` MUST set at least:
+The CONFIG bootstrap in `src/js/config.ts` (imported first by `src/js/init.ts`) MUST set at least:
 
 ```ts
 CONFIG.set("sourceType", "module");
@@ -158,7 +160,7 @@ Additional QCObjects rules:
 
 * Feature code MUST live under `src/js/packages/<org>.<app>.*` namespaces; components MUST be declared with `Package()` and resolved with `ClassFactory()`.
 * A component's `name` MUST correspond to its template file (`name: "hero"` → `templates/components/hero.tpl.html`); a subclass that renders different markup MUST set its own `name`.
-* `src/index.html` MUST boot exactly one root component; child components MUST be composed through `<component>`/`<quick-component>` tags or registered widgets.
+* `src/index.html` MUST declare a single primary root component (`layout-basic` in the template); auxiliary top-level components such as `splash-screen` MAY be declared alongside it, and child components MUST be composed through `<component>`/`<quick-component>` tags or registered widgets.
 * `config.json` is the runtime truth for routes, paths, and settings. The CLI reads ONLY `config.json`; a shipped `config.yaml` is inert and MUST NOT be used as the source of truth.
 * `public/` MUST contain generated artifacts only. The build chain MUST be reproducible with `npm run build`.
 * Every production app MUST ship `manifest.json`, `sw.js`, `robots.txt`, and `404.html`. The service worker MUST NOT cache authenticated API responses.
@@ -347,7 +349,7 @@ The engine MUST design against these baseline budgets and MUST re-verify them fr
 * Authenticated API responses MUST NOT be cached by the service worker or shared caches.
 * D1 queries MUST use prepared statements with bound parameters; no string concatenation of user input.
 * R2 object keys MUST be validated against path traversal; uploads MUST enforce content type and size limits.
-* No secret, token, password, or private key may appear in `config.json`, source, browser bundle, logs, or CI output.
+* Secrets, tokens, passwords, and private keys MUST NOT appear in `config.json`, source, browser bundle, logs, or CI output.
 
 **Quota verification rule:** Before `STAGE-500`, the engine MUST check the official Cloudflare limits pages and record the checked date in `STAGE-500`. The engine MUST use the current documented limit when it differs from this baseline table.
 
@@ -462,7 +464,7 @@ Each stage MUST follow this structure:
 * Output the full directory tree and every production file needed to run the app, including:
   * `package.json` with the QCObjects scripts and pinned dependencies.
   * `config.json` with `backend.routes`, `$ENV()` placeholders, and no literal secrets.
-  * `wrangler.jsonc` with the selected target, bindings, and asset routing.
+  * `wrangler.jsonc` with the selected target, bindings, and asset routing (required for `EDGE_TARGET=workers`; a static-only Pages app MAY omit it).
   * `worker/index.ts` (or `functions/api/[[path]].ts` for Pages) with the QCObjects-compatible adapter and route handlers.
   * `worker/routes.ts` route manifest in parity with `config.json`.
   * `schema.sql` / `migrations/0001_init.sql` with tables, indexes, and constraints.
@@ -475,11 +477,12 @@ Each stage MUST follow this structure:
   npx wrangler d1 create <app>-db
   npx wrangler kv namespace create CACHE
   npx wrangler r2 bucket create <app>-media
-  npx wrangler d1 migrations apply <DB> --remote
+  npx wrangler d1 migrations apply <app>-db --remote
   npx wrangler deploy                                    # EDGE_TARGET=workers
   npx wrangler pages project create <app> --production-branch main
   npx wrangler pages deploy public --project-name=<app>  # EDGE_TARGET=pages
   ```
+* Capture the database IDs, KV namespace IDs, and R2 bucket names returned by the provisioning commands and write them into `wrangler.jsonc`; never fabricate placeholder IDs.
 * Write the codebase to GitHub, create/update the CI workflow, and watch the run.
 * Emit `STAGE-999: SUCCESS_DELIVERY` only after the deployment run is green.
 
@@ -510,9 +513,10 @@ test -n "$CLOUDFLARE_ACCOUNT_ID" && echo "Cloudflare account id present"
 * Create `.github/workflows/deploy.yml` with:
   * `on: push: branches: [main]` and `workflow_dispatch`.
   * Node 22, `npm ci --legacy-peer-deps`, `npm test`, `npm run build`.
+  * `package-lock.json` MUST be committed. If the engine cannot generate a lockfile before delivery, the workflow MUST fall back to `npm install --legacy-peer-deps` rather than fail on a missing lockfile.
   * `npx wrangler deploy` (`EDGE_TARGET=workers`) or `npx wrangler pages deploy public --project-name=<app>` (`EDGE_TARGET=pages`).
   * `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` supplied as GitHub Actions secrets; never echoed.
-  * A `--dry-run` validation step for pull requests.
+  * A pull-request validation step: `wrangler deploy --dry-run` for Workers, or `npm run build` plus static-asset size/count checks for Pages (Pages deploys have no `--dry-run`).
 * Set repository secrets without printing them (stdin avoids shell history and prompts):
   ```bash
   printf '%s' "$CLOUDFLARE_API_TOKEN" | gh secret set CLOUDFLARE_API_TOKEN --repo <owner>/<repo>
@@ -560,11 +564,11 @@ Before emitting `STAGE-999`, the engine MUST verify:
 - [ ] Every stage has a `## Normative Statements (RFC 2119)` block with at least one requirement.
 - [ ] Every requirement has a unique ID and a `Verification:` line.
 - [ ] No lowercase `must`/`should`/`may` appears in requirement statements.
-- [ ] `TRACEABILITY.md` maps every `FR-###`/`NFR-###` to a file, route, test, or deployment artifact.
+- [ ] `TRACEABILITY.md` maps every `FR-###`, `NFR-###`, `EDGE-###`, `SEC-###`, and `OPS-###` requirement to a file, route, test, or deployment artifact.
 - [ ] The QCObjects app follows the pinned layout and boot sequence.
 - [ ] `config.json` uses `$ENV()` placeholders and contains no literal secrets.
-- [ ] `config.json` routes and `worker/routes.ts` are in parity.
-- [ ] `wrangler.jsonc` declares every binding and matches the selected `EDGE_TARGET`.
+- [ ] If the app has dynamic routes, `config.json` routes and the edge route manifest are in parity.
+- [ ] If `EDGE_TARGET=workers`, `wrangler.jsonc` declares every binding the code uses and matches the target.
 - [ ] No forbidden Cloudflare feature or Node-only API appears in Worker code.
 - [ ] D1 schema has indexes for filter columns and prepared statements are used.
 - [ ] KV/R2 usage fits the Free Tier budgets.
