@@ -63,6 +63,26 @@ route manifest is kept in parity by CI.
 
 ---
 
+## Architecture diagram
+
+```text
+ WHAT <QCObjects app sentence>
+        │
+        ▼  INIT: fetch product specs (SPEC-SNAPSHOT) + resolve @latest, pin exact
+ ┌──────────────────────────────────────────────────────────────┐
+ │ QCObjects PWA (components/controllers/services/templates)    │
+ │        │  config.json routes  ──parity──▶  edge route table  │
+ │ Worker adapter (fetch handler: verbs, CORS, JSON, env binds) │
+ └──────────────────────────────────────────────────────────────┘
+        │                │
+   Pages (static)   Workers (dynamic /api/*)
+        └────── CI deploy (green) ──────┘
+        │
+   STAGE-999: SUCCESS_DELIVERY   /   BURNOUT-000: FREE_TIER_OVERFLOW
+```
+
+---
+
 ## Requirements
 
 - Any agent capable of loading a system prompt (or the `skills` CLI).
